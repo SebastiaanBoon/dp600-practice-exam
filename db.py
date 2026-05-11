@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -17,6 +18,16 @@ class ExamDB:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         return conn
+
+    @staticmethod
+    def _sort_qcodes_numeric(qcodes: List[str]) -> List[str]:
+        def _key(qcode: str) -> int:
+            m = re.match(r"^Q(\d+)$", (qcode or "").upper())
+            if m:
+                return int(m.group(1))
+            return 10**9
+
+        return sorted(qcodes, key=lambda q: (_key(q), q))
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -254,6 +265,7 @@ class ExamDB:
 
     def create_round(self, session_id: int, round_number: int, qcodes: List[str]) -> int:
         now = utc_now()
+        ordered_qcodes = self._sort_qcodes_numeric(qcodes)
         with self._connect() as conn:
             cur = conn.execute(
                 """
@@ -263,7 +275,7 @@ class ExamDB:
                 (session_id, round_number, now),
             )
             round_id = int(cur.lastrowid)
-            for idx, qcode in enumerate(qcodes, 1):
+            for idx, qcode in enumerate(ordered_qcodes, 1):
                 conn.execute(
                     """
                     INSERT INTO round_questions (round_id, qcode, order_index)
@@ -314,7 +326,7 @@ class ExamDB:
                 SELECT rq.qcode
                 FROM round_questions rq
                 WHERE rq.round_id = ?
-                ORDER BY rq.order_index ASC
+                ORDER BY CAST(SUBSTR(rq.qcode, 2) AS INTEGER), rq.qcode
                 """,
                 (round_id,),
             ).fetchall()
