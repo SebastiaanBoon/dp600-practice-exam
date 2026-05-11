@@ -4,7 +4,8 @@ from typing import Any, Dict, List
 from docx import Document
 
 
-Q_HEADER_RE = re.compile(r"^(Q\d{2})\b")
+Q_HEADER_RE = re.compile(r"^(Q\d{1,3})\b", re.IGNORECASE)
+Q_TYPED_HEADER_RE = re.compile(r"^(Q\d{1,3})\s*\[(.+?)\]\s*$", re.IGNORECASE)
 
 
 def _clean(text: str) -> str:
@@ -159,11 +160,101 @@ def _parse_statements(lines: List[str]) -> List[str]:
 
 
 def _parse_select_count(lines: List[str]) -> int:
+    words_to_num = {
+        "one": 1,
+        "two": 2,
+        "three": 3,
+        "four": 4,
+        "five": 5,
+    }
     for line in lines:
         m = re.search(r"select\s+(\d+)", line, flags=re.IGNORECASE)
         if m:
             return int(m.group(1))
+        m_word = re.search(r"which\s+(one|two|three|four|five)\b", line, flags=re.IGNORECASE)
+        if m_word:
+            return words_to_num[m_word.group(1).lower()]
     return 1
+
+
+def _parse_compact_question_bank(lines: List[str]) -> List[Dict[str, Any]]:
+    """Parse a compact format where each question contains inline Answer/Explanation lines."""
+    question_blocks = _split_q_blocks(lines)
+    parsed_questions: List[Dict[str, Any]] = []
+
+    for block in question_blocks.values():
+        header = block[0]
+        m = Q_HEADER_RE.match(header)
+        qcode = (m.group(1) if m else "").upper()
+
+        hm = Q_TYPED_HEADER_RE.match(header)
+        qtype = hm.group(2).strip().upper() if hm else "UNKNOWN"
+
+        body = block[1:]
+        question_lines: List[str] = []
+        explanation_lines: List[str] = []
+        answer_value = ""
+        in_explanation = False
+
+        for line in body:
+            if re.match(r"^Answer\s*:", line, flags=re.IGNORECASE):
+                answer_value = line.split(":", 1)[1].strip()
+                in_explanation = False
+                continue
+            if re.match(r"^Explanation\s*:", line, flags=re.IGNORECASE):
+                explanation_lines.append(line.split(":", 1)[1].strip())
+                in_explanation = True
+                continue
+
+            if in_explanation:
+                explanation_lines.append(line)
+            else:
+                question_lines.append(line)
+
+        options = _parse_options(question_lines)
+        statements = _parse_statements(question_lines)
+        select_count = _parse_select_count(question_lines)
+
+        correct_answer: Dict[str, Any] = {}
+        if answer_value:
+            yn_pairs = re.findall(r"(\d+)\.\s*(Yes|No)", answer_value, flags=re.IGNORECASE)
+            if statements and yn_pairs:
+                items = []
+                for idx_str, val in yn_pairs:
+                    idx = int(idx_str) - 1
+                    if 0 <= idx < len(statements):
+                        label = statements[idx].replace(" YES / NO", "").strip()
+                        items.append({"label": label, "value": val.title()})
+                if items:
+                    correct_answer = {
+                        "mode": "items",
+                        "items": items,
+                        "ordered": False,
+                    }
+
+            if not correct_answer:
+                correct_answer = {
+                    "mode": "answer",
+                    "value": answer_value,
+                }
+
+        parsed_questions.append(
+            {
+                "qcode": qcode,
+                "topic": "",
+                "qtype": qtype,
+                "question_text": "\n".join(question_lines).strip(),
+                "options": options,
+                "dropdown_groups": {},
+                "available_values": [],
+                "statements": statements,
+                "select_count": select_count,
+                "correct_answer": correct_answer,
+                "explanation": "\n".join([x for x in explanation_lines if x]).strip(),
+            }
+        )
+
+    return parsed_questions
 
 
 def _parse_question_block(block: List[str]) -> Dict[str, Any]:
@@ -298,7 +389,7 @@ def parse_docx_questions(docx_path: str) -> List[Dict[str, Any]]:
     detailed_idx = _find_marker(lines, "DETAILED ANSWERS", exact_start=True)
 
     if part1_idx < 0 or part2_idx < 0 or detailed_idx < 0:
-        raise ValueError("Could not find PART 1/PART 2/DETAILED ANSWERS markers in DOCX.")
+        return _parse_compact_question_bank(lines)
 
     q_lines = lines[part1_idx + 1 : part2_idx]
     detailed_lines = lines[detailed_idx + 1 :]
@@ -336,9 +427,15 @@ def evaluate_answer(question: Dict[str, Any], user_answer: Dict[str, Any]) -> Di
         selected_multi = [x.upper() for x in (user_answer.get("selected_options") or [])]
         text_answer = (user_answer.get("text_answer") or "").strip().upper()
 
-        # Single letter or multi-letter sequence (A, AB, BD, etc.)
-        if expected and expected[0].isalpha():
-            if len(expected) == 1:
+        # Single/multi choice answers represented by letters (A-F).
+        single_choice = bool(re.fullmatch(r"[A-F]", expected))
+        multi_choice = bool(
+            re.fullmatch(r"[A-F](?:\s*[,/]\s*[A-F])+", expected)
+            or re.fullmatch(r"[A-F]{2,}", expected)
+        )
+
+        if single_choice or multi_choice:
+            if single_choice:
                 # Single choice (MC)
                 actual = selected or text_answer
                 ok = actual == expected
@@ -348,8 +445,12 @@ def evaluate_answer(question: Dict[str, Any], user_answer: Dict[str, Any]) -> Di
                 }
             else:
                 # Multi-choice (AB, BD, etc.) - order doesn't matter, just matching set
-                expected_set = set(expected)
-                actual_set = set(selected_multi) if selected_multi else set(text_answer)
+                expected_set = set(re.findall(r"[A-F]", expected))
+                actual_set = (
+                    set([x for x in selected_multi if re.fullmatch(r"[A-F]", x)])
+                    if selected_multi
+                    else set(re.findall(r"[A-F]", text_answer))
+                )
                 ok = actual_set == expected_set
                 return {
                     "is_correct": ok,

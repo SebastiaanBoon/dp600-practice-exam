@@ -1,4 +1,4 @@
-# DP-700 Practice Exam Trainer (Local App)
+# DP-600 Practice Exam Trainer (Local App)
 
 A local Streamlit app that parses the included DOCX practice exam and provides:
 
@@ -58,7 +58,7 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 ## How It Works
 
-- On first run, the app reads `dp700_final.docx` and stores parsed questions/answers in SQLite.
+- On first run, the app reads `DP600_Question_Bank.docx` and stores parsed questions/answers in SQLite.
 - The SQLite file `exam_app.db` stores:
   - all parsed questions
   - all sessions
@@ -84,7 +84,7 @@ Suggested steps:
 ```bash
 git init
 git add .
-git commit -m "Initial DP-700 exam trainer"
+git commit -m "Initial DP-600 exam trainer"
 ```
 
 Then create a GitHub repository and push:

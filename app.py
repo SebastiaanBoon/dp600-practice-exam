@@ -7,8 +7,8 @@ from db import ExamDB
 from exam_parser import evaluate_answer, parse_docx_questions
 
 
-APP_TITLE = "DP-700 Practice Exam Trainer"
-DEFAULT_DOCX = "dp700_final.docx"
+APP_TITLE = "DP-600 Practice Exam Trainer"
+DEFAULT_DOCX = "DP600_Question_Bank.docx"
 
 
 def _safe_index(options: List[str], value: str) -> int:
@@ -310,7 +310,7 @@ def main() -> None:
     with st.expander("➕ Start New Session", expanded=not st.session_state.get("active_session_id")):
         col_name, col_btn = st.columns([3, 1])
         with col_name:
-            name = st.text_input("Session name", value="My DP-700 Session", key="new_session_name")
+            name = st.text_input("Session name", value="My DP-600 Session", key="new_session_name")
         with col_btn:
             if st.button("Create", type="primary", use_container_width=True):
                 all_qcodes = [q["qcode"] for q in db.get_questions()]
