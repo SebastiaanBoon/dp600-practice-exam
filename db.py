@@ -177,7 +177,13 @@ class ExamDB:
 
     def get_questions(self) -> List[Dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM questions ORDER BY qcode").fetchall()
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM questions
+                ORDER BY CAST(SUBSTR(qcode, 2) AS INTEGER), qcode
+                """
+            ).fetchall()
             return [self._row_to_question(r) for r in rows]
 
     def get_question(self, qcode: str) -> Optional[Dict[str, Any]]:

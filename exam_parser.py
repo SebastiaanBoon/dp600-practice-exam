@@ -397,8 +397,14 @@ def parse_docx_questions(docx_path: str) -> List[Dict[str, Any]]:
     question_blocks = _split_q_blocks(q_lines)
     detailed_blocks = _split_q_blocks(detailed_lines)
 
+    def _qcode_sort_key(qcode: str) -> Any:
+        m = re.match(r"^Q(\d+)$", (qcode or "").upper())
+        if m:
+            return int(m.group(1))
+        return 10**9
+
     parsed_questions: List[Dict[str, Any]] = []
-    for qcode in sorted(question_blocks.keys()):
+    for qcode in sorted(question_blocks.keys(), key=_qcode_sort_key):
         q = _parse_question_block(question_blocks[qcode])
         if qcode in detailed_blocks:
             d = _parse_detailed_answer_block(detailed_blocks[qcode])
