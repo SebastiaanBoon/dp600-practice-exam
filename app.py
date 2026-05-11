@@ -19,9 +19,6 @@ def _safe_index(options: List[str], value: str) -> int:
 
 
 def load_questions_if_needed(db: ExamDB, docx_path: str) -> Tuple[bool, str]:
-    if db.has_questions():
-        return True, "Questions already loaded from database."
-
     if not os.path.exists(docx_path):
         return False, f"DOCX file not found: {docx_path}"
 
@@ -29,8 +26,25 @@ def load_questions_if_needed(db: ExamDB, docx_path: str) -> Tuple[bool, str]:
     if not questions:
         return False, "No questions parsed from DOCX."
 
-    db.upsert_questions(questions)
-    return True, f"Loaded {len(questions)} questions from {docx_path}."
+    existing = db.get_questions()
+    if not existing:
+        db.upsert_questions(questions)
+        return True, f"Loaded {len(questions)} questions from {docx_path}."
+
+    def _bank_signature(items: List[Dict[str, Any]]) -> List[Tuple[str, str]]:
+        sig: List[Tuple[str, str]] = []
+        for q in items:
+            text = " ".join((q.get("question_text") or "").split()).lower()
+            sig.append((q.get("qcode", ""), text[:120]))
+        return sorted(sig, key=lambda x: x[0])
+
+    if _bank_signature(existing) != _bank_signature(questions):
+        db.replace_question_bank(questions)
+        st.session_state["active_session_id"] = None
+        st.session_state["question_idx"] = 0
+        return True, f"Refreshed question bank with {len(questions)} questions from {docx_path}."
+
+    return True, "Questions already loaded from database."
 
 
 def get_status_icon(answer_row: Dict[str, Any]) -> str:

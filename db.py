@@ -135,6 +135,46 @@ class ExamDB:
                     ),
                 )
 
+    def replace_question_bank(self, questions: List[Dict[str, Any]]) -> None:
+        """Replace all practice data with a fresh question bank.
+
+        This resets prior sessions/rounds/answers so stale question sets do not
+        remain after switching source documents.
+        """
+        now = utc_now()
+        with self._connect() as conn:
+            conn.execute("DELETE FROM answers")
+            conn.execute("DELETE FROM round_questions")
+            conn.execute("DELETE FROM rounds")
+            conn.execute("DELETE FROM sessions")
+            conn.execute("DELETE FROM questions")
+
+            for q in questions:
+                conn.execute(
+                    """
+                    INSERT INTO questions (
+                        qcode, topic, qtype, question_text, options_json, dropdowns_json,
+                        available_values_json, statements_json, select_count,
+                        correct_answer_json, explanation, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        q["qcode"],
+                        q.get("topic", ""),
+                        q.get("qtype", "UNKNOWN"),
+                        q.get("question_text", ""),
+                        json.dumps(q.get("options", []), ensure_ascii=True),
+                        json.dumps(q.get("dropdown_groups", {}), ensure_ascii=True),
+                        json.dumps(q.get("available_values", []), ensure_ascii=True),
+                        json.dumps(q.get("statements", []), ensure_ascii=True),
+                        q.get("select_count"),
+                        json.dumps(q.get("correct_answer", {}), ensure_ascii=True),
+                        q.get("explanation", ""),
+                        now,
+                        now,
+                    ),
+                )
+
     def get_questions(self) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM questions ORDER BY qcode").fetchall()
